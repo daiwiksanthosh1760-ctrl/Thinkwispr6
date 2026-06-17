@@ -18,6 +18,7 @@ import type {
   TranscriptionSettings,
   CleanupSettings,
   HotkeySettings,
+  OnboardingSettings,
   MicrophoneSettings,
   ApiKeySettings,
   PrivacySettings,
@@ -118,7 +119,6 @@ const BOOLEAN_SETTINGS = new Set([
   "floatingIconAutoHide",
   "startMinimized",
   "meetingProcessDetection",
-  "meetingAudioDetection",
   "speakerDiarizationEnabled",
   "dictationSileroEnabled",
   "noteRecordingSileroEnabled",
@@ -141,7 +141,12 @@ const BOOLEAN_SETTINGS = new Set([
   "gcalPrimaryOnly",
 ]);
 
-const ARRAY_SETTINGS = new Set(["customDictionary", "snippets", "gcalAccounts"]);
+const ARRAY_SETTINGS = new Set([
+  "customDictionary",
+  "snippets",
+  "gcalAccounts",
+  "onboardingUseCases",
+]);
 
 const NUMERIC_SETTINGS = new Set([
   "audioRetentionDays",
@@ -349,6 +354,7 @@ export interface SettingsState
     TranscriptionSettings,
     CleanupSettings,
     HotkeySettings,
+    OnboardingSettings,
     MicrophoneSettings,
     ApiKeySettings,
     PrivacySettings,
@@ -368,7 +374,6 @@ export interface SettingsState
   notifyUpdates: boolean;
   gcalPrimaryOnly: boolean;
   meetingProcessDetection: boolean;
-  meetingAudioDetection: boolean;
   speakerDiarizationEnabled: boolean;
   dictationSileroEnabled: boolean;
   noteRecordingSileroEnabled: boolean;
@@ -543,6 +548,8 @@ export interface SettingsState
   setMeetingKey: (key: string) => void;
   setVoiceAgentKey: (key: string) => void;
   setMeetingHotkeyLayoutMode: (mode: "side-panel" | "full-width") => void;
+  setOnboardingUseCases: (useCases: string[]) => void;
+  setOnboardingUseCaseNote: (note: string) => void;
   setActivationMode: (mode: "tap" | "push") => void;
 
   setPreferBuiltInMic: (value: boolean) => void;
@@ -565,7 +572,6 @@ export interface SettingsState
   setNotifyUpdates: (value: boolean) => void;
   setGcalPrimaryOnly: (value: boolean) => void;
   setMeetingProcessDetection: (value: boolean) => void;
-  setMeetingAudioDetection: (value: boolean) => void;
   setSpeakerDiarizationEnabled: (value: boolean) => void;
   setDictationSileroEnabled: (value: boolean) => void;
   setNoteRecordingSileroEnabled: (value: boolean) => void;
@@ -831,6 +837,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   dictationKey: readString("dictationKey", ""),
   meetingKey: readString("meetingKey", ""),
   voiceAgentKey: readString("voiceAgentKey", ""),
+  onboardingUseCases: readStringArray("onboardingUseCases", []),
+  onboardingUseCaseNote: readString("onboardingUseCaseNote", ""),
   meetingHotkeyLayoutMode: (readString("meetingHotkeyLayoutMode", "full-width") === "side-panel"
     ? "side-panel"
     : "full-width") as "side-panel" | "full-width",
@@ -881,7 +889,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   })(),
   gcalPrimaryOnly: readBoolean("gcalPrimaryOnly", true),
   meetingProcessDetection: readBoolean("meetingProcessDetection", true),
-  meetingAudioDetection: readBoolean("meetingAudioDetection", true),
   speakerDiarizationEnabled: readBoolean("speakerDiarizationEnabled", true),
   dictationSileroEnabled: readBoolean("dictationSileroEnabled", true),
   noteRecordingSileroEnabled: readBoolean("noteRecordingSileroEnabled", true),
@@ -1307,6 +1314,13 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     set({ meetingHotkeyLayoutMode: mode });
   },
 
+  setOnboardingUseCases: (useCases: string[]) => {
+    if (isBrowser) localStorage.setItem("onboardingUseCases", JSON.stringify(useCases));
+    set({ onboardingUseCases: useCases });
+  },
+
+  setOnboardingUseCaseNote: createStringSetter("onboardingUseCaseNote"),
+
   setActivationMode: (mode: "tap" | "push") => {
     if (isBrowser) localStorage.setItem("activationMode", mode);
     set({ activationMode: mode });
@@ -1380,7 +1394,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     if (isBrowser) window.electronAPI?.gcalSetPrimaryOnly?.(value);
   },
   setMeetingProcessDetection: createBooleanSetter("meetingProcessDetection"),
-  setMeetingAudioDetection: createBooleanSetter("meetingAudioDetection"),
   setSpeakerDiarizationEnabled: (value: boolean) => {
     if (isBrowser) localStorage.setItem("speakerDiarizationEnabled", String(value));
     useSettingsStore.setState({ speakerDiarizationEnabled: value });
@@ -1926,12 +1939,12 @@ export async function initializeSettings(): Promise<void> {
       );
     }
 
-    // Sync meeting detection preferences to main process
+    // Audio detection is derived from the meeting-notification toggle in
+    // sync-notification-preferences, so only process detection is sent here.
     try {
       const currentState = useSettingsStore.getState();
       await window.electronAPI.meetingDetectionSetPreferences?.({
         processDetection: currentState.meetingProcessDetection,
-        audioDetection: currentState.meetingAudioDetection,
       });
     } catch (err) {
       logger.warn(
